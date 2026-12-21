@@ -1,6 +1,11 @@
 node_modules/
 dist/
+coverage/
+.vite/
+*.tsbuildinfo
 .idea/
+.DS_Store
+Thumbs.db
 *.local
 
 # Byte-compiled / optimized / DLL files
@@ -155,6 +160,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -225,3 +232,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private integration files
+/tokens.json
+suunto_sync/tokens.*
+suunto_sync/sync.db*
+*.session
+*.session.*.tmp
+/.aws/
+
+# Local activity exports
+*.[fF][iI][tT]
+traini-????-??-??T*.json
+traini-mock-????-??-??T*.json

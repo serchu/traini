@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { localDay, type Calendar, type Scheduled } from '../domain/calendar'
-import { cacheKey, syncCalendar } from '../transport/intervals'
+import { cacheKey, CalendarAccessError, syncCalendar } from '../transport/intervals'
 import { clock } from './WorkoutPanel'
 
-type Props = {
+export type CalendarProps = {
+  apiKey:string
+  setApiKey:(value:string)=>void
   calendar?: Calendar
   change: (data?:Calendar)=>void
   disabled:boolean
   preview:(plan:Scheduled)=>void
 }
 
-export function CalendarPanel({calendar,change,disabled,preview}:Props) {
+export function CalendarPanel({calendar,change,disabled,preview,apiKey,setApiKey}:CalendarProps) {
   const request = useRef<AbortController | null>(null)
   const key = useRef<HTMLInputElement>(null)
   const [busy,setBusy] = useState(false)
@@ -19,17 +21,18 @@ export function CalendarPanel({calendar,change,disabled,preview}:Props) {
   useEffect(()=>{ if (disabled) request.current?.abort() },[disabled])
 
   async function sync() {
-    if (busy || disabled || !key.current) return
+    if (busy || disabled) return
     const controller = new AbortController()
     request.current = controller
     const timeout = setTimeout(()=>controller.abort(),20000)
     setBusy(true)
     setMessage('')
-    const secret = key.current.value
-    key.current.value = ''
+    const secret = apiKey || key.current?.value.trim() || ''
+    if (key.current) key.current.value = ''
     try {
       const result = await syncCalendar(secret,controller.signal)
       if (controller.signal.aborted) return
+      setApiKey(secret)
       change(result)
       try {
         localStorage.setItem(cacheKey,JSON.stringify(result))
@@ -38,7 +41,8 @@ export function CalendarPanel({calendar,change,disabled,preview}:Props) {
         setMessage('Storage unavailable. Synced workouts are available in this tab only.')
       }
     } catch (error) {
-      const reason = error instanceof Error && error.constructor===Error ? error.message : 'Check your connection and try again.'
+      if (error instanceof CalendarAccessError) setApiKey('')
+      const reason = error instanceof Error && (error.constructor===Error || error instanceof CalendarAccessError) ? error.message : 'Check your connection and try again.'
       setMessage((controller.signal.aborted?'Sync cancelled or timed out.':reason)+' Previous workouts kept.')
     } finally {
       clearTimeout(timeout)
@@ -49,15 +53,23 @@ export function CalendarPanel({calendar,change,disabled,preview}:Props) {
 
   return <section className="space-y-3">
     <div className="flex flex-wrap justify-between gap-2">
-      <h2>Intervals.icu · Next 14 days</h2>
-      {calendar && <p>Last sync {new Date(calendar.syncedAt).toLocaleString()}</p>}
+      <h2>Intervals.icu</h2>
+      <span className={apiKey?'text-emerald-300':'text-slate-400'}>{apiKey?'● Calendar connected':'Disconnected'}</span>
     </div>
-    <p>Copy your personal API key from <a className="text-blue-300 underline" href="https://intervals.icu/settings" target="_blank" rel="noreferrer">Intervals.icu Settings</a>.
-      {' '}Only planned cycling workouts are saved here. The key is used once per sync.</p>
+    {!apiKey && <p>Use your personal API key from <a className="text-blue-300 underline" href="https://intervals.icu/settings" target="_blank" rel="noreferrer">Intervals.icu Settings</a>.
+      {' '}Connecting syncs the next 14 days. Uploads require separate approval. The key stays in this tab until you disconnect or reload.</p>}
     <div className="flex flex-wrap gap-2">
-      <input ref={key} type="password" autoComplete="off" disabled={busy || disabled}
-        aria-label="Intervals.icu API key" placeholder="Personal API key" className="rounded-lg border border-slate-600 min-w-0 flex-1 p-2"/>
-      <button className="primary" disabled={busy || disabled} onClick={sync}>{busy?'Syncing…':'Sync calendar'}</button>
+      {!apiKey && <input ref={key} type="password" autoComplete="off" disabled={busy || disabled}
+        aria-label="Intervals.icu API key" placeholder="Personal API key" className="rounded-lg border border-slate-600 min-w-0 flex-1 p-2"/>}
+      <button className="primary" disabled={busy || disabled} onClick={sync}>{busy?'Syncing…':apiKey?'Sync calendar':'Connect & sync'}</button>
+      {apiKey && <button onClick={()=>{
+        request.current?.abort()
+        setApiKey('')
+        setMessage('Disconnected. Saved workouts remain available offline.')
+      }}>Disconnect</button>}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p>Planned rides · 14 days {calendar && ' · Last sync '+new Date(calendar.syncedAt).toLocaleString()}</p>
       {calendar && <button disabled={busy || disabled} onClick={()=>{
         try { localStorage.removeItem(cacheKey); change(); setMessage('Saved calendar cleared.') }
         catch { setMessage('Unable to clear local storage.') }

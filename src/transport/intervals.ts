@@ -1,5 +1,7 @@
 import { localDay, parseCalendar, type Calendar } from '../domain/calendar'
 
+export class CalendarAccessError extends Error {}
+
 export async function syncCalendar(key:string, signal:AbortSignal, now=new Date()) {
   const secret = key.trim()
   if (!/^[!-~]+$/.test(secret)) throw Error('Enter your Intervals.icu API key.')
@@ -10,7 +12,7 @@ export async function syncCalendar(key:string, signal:AbortSignal, now=new Date(
     headers:{Authorization:'Basic '+btoa('API_KEY:'+secret),Accept:'application/json'},
     credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal
   })
-  if ([401,403].includes(response.status)) throw Error('Check the API key and calendar access.')
+  if ([401,403].includes(response.status)) throw new CalendarAccessError('Check the API key and calendar access.')
   if (!response.ok) throw Error('Calendar request failed ('+response.status+').')
   return parseCalendar(await response.json(),now)
 }

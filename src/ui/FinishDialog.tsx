@@ -1,10 +1,16 @@
-import { useLayoutEffect, useRef } from 'react'
+import { finishOptions, destinations, type Destination, type Download } from '../domain/destinations'
+import { queuesFor, type UploadQueue } from '../uploadQueue'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Session } from '../session'
 import { formatTime } from './History'
 
-type Props = { session: Session; resume: () => void; confirm: (format:'fit'|'json') => void }
+type Props = { session: Session; resume: () => void; queue: UploadQueue; confirm: (options:ReturnType<typeof finishOptions>) => void }
 
-export function FinishDialog({ session, resume, confirm }: Props) {
+export function FinishDialog({ session, resume, confirm, queue }: Props) {
+  const queues = queuesFor(queue)
+  const [selected,setSelected] = useState<Destination[]>(()=>session.simulated ? [] : destinations.filter(name=>queues[name].connected))
+  const [download,setDownload] = useState<Download>('none')
+  const options = finishOptions(selected,download,session.simulated)
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = ref.current!
@@ -18,6 +24,13 @@ export function FinishDialog({ session, resume, confirm }: Props) {
       <p className="text-amber-300">Ⅱ Paused · {formatTime(elapsed)}</p>
       <h2 id="finish-title" className="text-2xl! mt-1">Activity summary</h2>
     </div>
+    {session.warning && <p role="alert" className="text-red-300">{session.warning}</p>}
+    {(session.desired !== undefined || session.stopping) && <div className="border-t border-slate-600 pt-3">
+      <p className="mb-2">{session.stopping ? 'Waiting for trainer confirmation' : session.workout?.active ? 'Workout and ERG are still running. Finishing only ends recording.' : 'ERG is still on. Finishing will leave it on.'}</p>
+      <button className="erg-stop w-full" disabled={session.stopping} onClick={session.halt}>
+        {session.stopping ? 'Stopping…' : 'Stop ERG'}
+      </button>
+    </div>}
     <dl className="grid grid-cols-2 gap-2">
       {[
         ['Average power', average, 'W'], ['Normalized power', normalized, 'W'], ['Peak power', peak, 'W'],
@@ -29,18 +42,31 @@ export function FinishDialog({ session, resume, confirm }: Props) {
         <dd className="text-2xl font-semibold">{value ?? '—'} <small className="text-sm">{unit}</small></dd>
       </div>)}
     </dl>
-    <p>The recording timer is paused. Finish to save locally and download.</p>
+    <fieldset className="space-y-2">
+      <legend className="font-semibold">Upload this ride to</legend>
+      {session.simulated ? <p>Simulation · Local save only</p> : <>
+        <p>Connected upload services are preselected. Uncheck all to save locally only.</p>
+        <div className="grid grid-cols-2 gap-2">
+          {destinations.map(name=>{
+            const checked = selected.includes(name)
+            return <label key={name} className={'flex items-center gap-2 p-3 cursor-pointer rounded-xl border '+(checked?'bg-blue-950 border-blue-400':'border-slate-600')}>
+              <input type="checkbox" className="size-4 accent-blue-400" checked={checked}
+                onChange={()=>setSelected(list=>checked?list.filter(item=>item!==name):[...list,name])}/>
+              <span>{name}<small className="block text-slate-300">{queues[name].connected?'Connected · Direct upload':'Queue for later'}</small></span>
+            </label>
+          })}
+        </div>
+        {options.services.length>0 && <p>Uploads wait until online with ERG off. Connect any offline services in Settings to send their queued rides.</p>}
+      </>}
+        <label className="flex items-center justify-between">Download a copy
+          <select value={download} onChange={e=>setDownload(e.target.value as Download)}>
+            <option value="fit">FIT</option><option value="json">JSON</option><option value="none">None</option>
+          </select>
+        </label>
+    </fieldset>
     <div className="grid gap-3">
       <button className="record" onClick={resume}>Resume recording</button>
-      <button className="stop" onClick={()=>confirm('fit')}>Finish &amp; download FIT</button>
-      <button onClick={()=>confirm('json')}>Finish &amp; download JSON</button>
+      <button className="stop" onClick={()=>confirm(options)}>Finish &amp; save{options.services.length ? ' · Queue '+options.services.length : ''}</button>
     </div>
-    {session.warning && <p role="alert" className="text-red-300">{session.warning}</p>}
-    {(session.desired !== undefined || session.stopping) && <div className="border-t border-slate-600 pt-3">
-      <p className="mb-2">{session.stopping ? 'Waiting for trainer confirmation' : session.workout?.active ? 'Workout and ERG are still running. Finishing only ends recording.' : 'ERG is still on. Finishing will leave it on.'}</p>
-      <button className="erg-stop w-full" disabled={session.stopping} onClick={session.halt}>
-        {session.stopping ? 'Stopping…' : 'Stop ERG'}
-      </button>
-    </div>}
   </dialog>
 }

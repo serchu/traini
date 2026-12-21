@@ -21,7 +21,7 @@ Use 50–300 W local goals and align brake commands to the device resistance gri
 
 Subscribe before writing. Allow one procedure at a time and require both write completion and a matching indication within 3.5 seconds. Stop requests take priority after the pending procedure. External meter loss, stale power, hidden page or a failed target triggers best-effort Stop when controlling. Trainer loss or a failed stop clears local authority and warns the rider. Stop acknowledgement clears the local target and requires a new control request. It cannot prove mechanical release. Browser timers and page shutdown can delay or prevent writes.
 
-Automatic uploads remain outside this phase. Any future recording must preserve missing external meter samples as gaps.
+Any future recording must preserve missing external meter samples as gaps.
 
 Start ERG requests control, waits for acknowledgement, then sends Start/Resume and waits for success before writing the first target. A failed start triggers a best-effort stop. Subsequent target changes skip startup until Stop or disconnect. During ERG the rider can use the watt buttons and presets directly. The dashboard shows the latest selection with confirmation status. While a command is pending, new taps replace the waiting selection. Stop discards waiting targets before the next write.
 
@@ -79,7 +79,7 @@ FTP is captured at recording start. Following the [TrainingPeaks formula](https:
 
 The session retains both timer and wall-clock offsets from the monotonic clock. The final pause marks the finish time. Completed pauses become stop/start timer events. The [Garmin activity format](https://developer.garmin.com/fit/articles/cookbook/encoding_activity_files.html) writer emits file ID, timer events, one measured record per available second, a single lap, indoor cycling session and activity. Missing external power is never replaced with a command. FIT unsigned fields omit negative readings. JSON preserves raw samples. Tests use Garmin's SDK as an independent decoder and checksum verifier. The app bundles only its local writer.
 
-IndexedDB database traini-history stores completed activities keyed by UTC start time. The history view loads keys first and reads samples on demand. Download is independent of the database transaction. There is no remote copy.
+IndexedDB database traini-history stores completed activities keyed by UTC start time. The history view loads keys first and reads samples on demand. Download is independent of the database transaction. Remote uploads require explicit opt-in.
 
 ## Read-only calendar import
 
@@ -94,3 +94,17 @@ The screen lock follows visible recording or ERG activity. A pending request tha
 Web Bluetooth links retain an in-memory closure for opening the exact device and service again. Reconnection repeats service discovery, external meter exclusion checks and subscription setup. Each attempt owns a new slot. A cancelled slot ignores late callbacks and closes late connections. Retries reuse neither control ownership nor queued commands.
 
 Local recovery keys use the traini.recovery.v1 prefix and recording start timestamp. Checkpoints store only recording samples, pauses, elapsed wall time, FTP and simulation mode. Recovery replays samples and gaps into a new Ride with its original time offsets, freezes at the checkpoint and treats downtime as a pause on resume. The checkpoint remains until the history transaction commits or the rider discards it.
+
+## Phase 6 · Intervals.icu activity queue
+
+UploadQueue persists only per-activity delivery states in local storage, keyed by the original UTC start time. It reads the saved recording from IndexedDB and regenerates the FIT file when sending. Connected services retains the verified calendar key in memory for the tab. Uploads require separate approval to reuse that key. Disconnecting disables uploads and clears the key. No credentials enter the queue. Simulated recordings are rejected at both queue and transport boundaries.
+
+Uploads run sequentially outside riding, using a Web Lock where supported. Offline or ride transitions interrupt sending without removing pending work. The [Intervals.icu upload endpoint](https://forum.intervals.icu/t/api-access-to-intervals-icu/609?page=4) receives multipart FIT data. A 201 response indicates creation, and 200 indicates no new activity. The service checks file hashes. An interrupted request can already have reached the service, so an ambiguous response needs review. This does not guarantee deduplication against files from other devices or encoders.
+
+## Local OAuth and provider-specific delivery
+
+The dev and preview servers install server/oauth.mjs. Only loopback requests are accepted. Start, status, disconnect and upload require same-origin POSTs with a custom header. OAuth callbacks require the provider-specific HttpOnly session cookie and a matching single-use state within ten minutes. Temporary sessions keep provider credentials in the local process for up to 24 hours. If selected at connect time, a remembered session lasts 30 days from authorization. The local server encrypts access and refresh tokens using AES-256-GCM with a fresh nonce and a key derived using HKDF from the client secret and random HttpOnly cookie, scoped to the provider, client ID and origin. Only the opaque cookie persists in the browser. Files in ~/.local/state/trainiapp/oauth are atomically replaced on token rotation, removed on disconnect and checked for expiry on load. The server prunes old orphan files on startup. Pending OAuth state never persists. Intervals.icu stays tab-only. Separate queues use provider-specific browser storage keys and locks. The frontend submits FIT bytes to the local upload route only after a real recording is saved.
+
+[Strava authorization](https://developers.strava.com/docs/authentication/) requests activity:write. The [Strava uploads API](https://developers.strava.com/docs/uploads/) receives multipart FIT data and the server polls until it sees an activity ID or explicit duplicate. [Suunto OAuth](https://apizone.suunto.com/how-to-start) and [workout upload](https://apizone.suunto.com/how-to-workout-upload) follow the existing Python flow, using a private initialization, signed binary transfer and status polling. Vite and the Python scripts read Suunto app credentials and the callback URI from the repository root `.env`. The web server also reads Strava credentials there. Web OAuth sessions and Python tokens remain separate.
+
+Before sending to either OAuth provider the queue records a review marker. A confirmed response replaces this marker. An interruption leaves the marker in place to prevent automatic replay. The rider can check the remote service and explicitly retry or dismiss the marker in history. This does not change Intervals.icu's separate duplicate-aware upload behavior.

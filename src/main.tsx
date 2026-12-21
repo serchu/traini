@@ -1,6 +1,8 @@
+import type { finishOptions } from './domain/destinations'
+import { ConnectedServices } from './ui/ConnectedServices'
+import { UploadQueue, queuesFor } from './uploadQueue'
 import { RideScreen } from './transport/screen'
 import { checkpoint, forget, recover, unfinished } from './recovery'
-import { CalendarPanel } from './ui/CalendarPanel'
 import { loadCalendar } from './transport/intervals'
 import type { Plan } from './domain/workout'
 import { ActivityHistory, Exports } from './ui/ActivityHistory'
@@ -21,6 +23,9 @@ import { browserIssue } from './transport/link'
 import './style.css'
 
 const s = new Session()
+const uploads = new UploadQueue()
+const queues = queuesFor(uploads)
+const allQueues = Object.values(queues)
 s.simulated = false
 const screenLock = new RideScreen(s.log)
 let recoveryFailed = false
@@ -120,6 +125,7 @@ function App() {
     const timer = setInterval(() => { if (s.ride.active) refresh() }, 500)
     return () => { clearInterval(timer); document.removeEventListener('fullscreenchange', sync) }
   }, [])
+  const [intervalsKey,setIntervalsKey] = useState('')
   const [calendar,setCalendar] = useState(loadCalendar)
   function preview(plan?:Plan) {
     if (s.desired !== undefined || s.stopping) return
@@ -149,6 +155,23 @@ function App() {
   const [recovering,setRecovering] = useState(false)
   const [drafts,setDrafts] = useState(unfinished)
   const [recoveryError,setRecoveryError] = useState('')
+  const uploadsPaused = riding || s.stopping || s.busy || s.ride.active || s.simulated || !!s.warning
+  for (const q of allQueues) q.changed = refresh
+  useEffect(()=>{
+    const update = () => {
+      for (const q of allQueues) q.setPaused(uploadsPaused || !navigator.onLine)
+      refresh()
+    }
+    update()
+    window.addEventListener('online',update)
+    window.addEventListener('offline',update)
+    window.addEventListener('storage',refresh)
+    return ()=>{
+      window.removeEventListener('online',update)
+      window.removeEventListener('offline',update)
+      window.removeEventListener('storage',refresh)
+    }
+  },[uploadsPaused])
   const awake = riding || (s.ride.active && !s.ride.paused)
   useEffect(()=>{
     const sync = () => { void screenLock.update(awake) }
@@ -164,17 +187,18 @@ function App() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [s.ride.active])
-  function finish(format:'fit'|'json') {
-    const activity = s.finishRecording()
+  function finish(options:ReturnType<typeof finishOptions>) {
+    const activity:Activity|undefined = s.finishRecording()
     if (!activity) return
     setLastActivity(activity)
     setSaveStatus('Saving locally…')
     saveActivity(activity).then(()=>{
-      setSaveStatus('Saved in this browser.')
+      for (const name of options.services) queues[name].add(activity)
+      setSaveStatus(options.services.some(name=>!queues[name].status(activity.startedAt)) ? 'Saved locally. Could not queue this ride. Check Activity history.' : 'Saved in this browser.')
       try { forget(activity.startedAt) } catch { setRecoveryError('Could not clear recording backup.') }
       setHistoryVersion(n=>n+1)
     }).catch(()=>setSaveStatus('Local save failed. Download a copy before leaving.'))
-    downloadActivity(activity,format)
+    if (options.download!=='none') downloadActivity(activity,options.download)
   }
   const recordButton = recovering ?
     <button className="pause" onClick={()=>setRecovering(false)}>Review or finish</button> : s.ride.active ?
@@ -186,7 +210,7 @@ function App() {
   const issue = !s.simulated && browserIssue()
   const enabled = !s.cadenceBlocked && !!r && s.fresh() && !s.busy && !s.stopping && !s.warning
   return <main className="max-w-6xl mx-auto px-4 py-5 space-y-5">
-    {s.ride.paused && !recovering && <FinishDialog session={s} resume={s.resumeRecording} confirm={finish}/>}
+    {s.ride.paused && !recovering && <FinishDialog queue={uploads} session={s} resume={s.resumeRecording} confirm={finish}/>}
     <header className="flex flex-wrap justify-between items-center gap-4">
       <h1 className="text-xl font-semibold tracking-tight">TrainiApp</h1>
       {s.simulated && <span className="text-amber-300">Simulation</span>}
@@ -234,6 +258,7 @@ function App() {
     </section>)}
     {lastActivity && !s.ride.active && <aside className="space-y-2">
       <p role="status">Activity finished. {riding && 'ERG is still on. '}{saveStatus}</p>
+      {allQueues.map(q=>q.status(lastActivity.startedAt) && <p key={q.service}>{q.service} · {q.current===lastActivity.startedAt?'Uploading…':q.status(lastActivity.startedAt)==='review'?'Check service before retrying in Activity history':q.status(lastActivity.startedAt)}</p>)}
       <Exports activity={lastActivity}/>
     </aside>}
     {issue && <section role="alert" className="text-amber-200 break-words">{issue}</section>}
@@ -360,12 +385,13 @@ function App() {
           <p className="mt-2">{validFtp ? 'Z1 50% · Z2 70% · Tempo 85% · Threshold 100% · VO₂max 115%. Targets outside trainer limits are disabled.' :
             ftpText ? 'Enter a whole number from 1 to 2000 W.' : 'Enter your FTP to replace fixed watt presets with power zones.'}</p>
         </section>
-    <CalendarPanel calendar={calendar} disabled={riding || s.stopping || s.ride.active || workout?.state==='paused'}
+    <ConnectedServices queue={uploads} paused={uploadsPaused}
+      apiKey={intervalsKey} setApiKey={setIntervalsKey} calendar={calendar} disabled={riding || s.stopping || s.ride.active || workout?.state==='paused'}
       preview={preview} change={data=>{
         if (s.workout?.plan.id && !s.workout.active) s.workout = undefined
         setCalendar(data)
       }}/>
-    <ActivityHistory key={historyVersion} onDelete={id=>{if(lastActivity?.startedAt===id)setLastActivity(undefined)}}/>
+    <ActivityHistory queue={uploads} key={historyVersion} onDelete={id=>{allQueues.forEach(q=>q.remove(id)); if(lastActivity?.startedAt===id)setLastActivity(undefined)}}/>
     <section>
       <div className="flex items-center justify-between">
         <h2>Diagnostic log</h2>
