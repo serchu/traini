@@ -25,10 +25,10 @@ export function FinishDialog({ session, resume, confirm, queue }: Props) {
       <h2 id="finish-title" className="text-2xl! mt-1">Activity summary</h2>
     </div>
     {session.warning && <p role="alert" className="text-red-300">{session.warning}</p>}
-    {(session.desired !== undefined || session.stopping) && <div className="border-t border-slate-600 pt-3">
-      <p className="mb-2">{session.stopping ? 'Waiting for trainer confirmation' : session.workout?.active ? 'Workout and ERG are still running. Finishing only ends recording.' : 'ERG is still on. Finishing will leave it on.'}</p>
+    {(session.controlling || session.stopping) && <div className="border-t border-slate-600 pt-3">
+      <p className="mb-2">{session.stopping ? 'Waiting for trainer confirmation' : session.workout?.active ? 'Workout and ERG are still running. Finishing only ends recording.' : session.manual ? 'Manual resistance stays on when you finish recording.' : 'ERG is still on. Finishing will leave it on.'}</p>
       <button className="erg-stop w-full" disabled={session.stopping} onClick={session.halt}>
-        {session.stopping ? 'Stopping…' : 'Stop ERG'}
+        {session.stopping ? 'Stopping…' : session.manual ? 'Stop resistance' : 'Stop ERG'}
       </button>
     </div>}
     <dl className="grid grid-cols-2 gap-2">
@@ -56,7 +56,7 @@ export function FinishDialog({ session, resume, confirm, queue }: Props) {
             </label>
           })}
         </div>
-        {options.services.length>0 && <p>Uploads wait until online with ERG off. Connect any offline services in Settings to send their queued rides.</p>}
+        {options.services.length>0 && <p>Uploads wait until online with trainer control off. Connect any offline services in Settings to send their queued rides.</p>}
       </>}
         <label className="flex items-center justify-between">Download a copy
           <select value={download} onChange={e=>setDownload(e.target.value as Download)}>

@@ -92,7 +92,7 @@ function Device({ role, title, detail }: { role: Role; title: string; detail: st
     <p className="truncate">{slot?.link?.name || detail}</p>
     {slot?.ready && <div className="mt-2 text-base font-semibold">
       {role === 'powermeter' ? (s.fresh() ? s.watts + ' W' : 'Pedal to wake the meter') :
-       role === 'trainer' ? (s.range ? 'Resistance available' : 'Resistance unsupported') :
+       role === 'trainer' ? (s.levels ? 'Manual resistance available' : s.range ? 'ERG only' : 'Resistance unsupported') :
        s.bpm === undefined ? 'Waiting for pulse' : s.bpm + ' bpm'}
     </div>}
     <button aria-label={(slot?.retry ? 'Cancel reconnect ' : slot ? 'Disconnect ' : 'Pair ') + title} className="mt-3 w-full" disabled={!!slot && !slot.retry && (!slot.ready ||
@@ -127,16 +127,21 @@ function App() {
   }, [])
   const [intervalsKey,setIntervalsKey] = useState('')
   const [calendar,setCalendar] = useState(loadCalendar)
-  function preview(plan?:Plan) {
-    if (s.desired !== undefined || s.stopping) return
+  const [manual,setManual] = useState(false)
+  function preview(plan?:Plan, resistance=false) {
+    if (s.controlling || s.stopping) return
     if (s.workout?.state==='paused' && !window.confirm('Replace the paused workout and discard its progress?')) return
+    setManual(resistance)
     s.workout = plan ? new Workout(plan, validFtp ? ftp : 200) : undefined
     showSettings(false)
     refresh()
   }
   const [value, setValue] = useState('100')
   const r = s.range
-  const riding = s.desired !== undefined
+  const riding = s.controlling
+  const levels = s.levels
+  const brake = s.resistanceTarget ?? levels?.min
+  const largeStep = levels ? Math.floor((levels.max-levels.min)/(20*levels.step))*levels.step : 0
   const workout = s.workout
   function choose(x: number) {
     setValue(String(x))
@@ -205,7 +210,7 @@ function App() {
     <button className="pause" onClick={s.pauseRecording}>Ⅱ {workout ? 'Pause recording' : 'Pause'}</button> :
     <button className="record" disabled={!s.fresh()} onClick={()=>s.startRecording(validFtp ? ftp : undefined)}>● Start recording</button>
   const stopButton = <button className="erg-stop w-full" disabled={s.stopping} onClick={s.halt}>
-    {s.stopping ? 'Stopping…' : 'Stop ERG'}
+    {s.stopping ? 'Stopping…' : manual ? 'Stop resistance' : 'Stop ERG'}
   </button>
   const issue = !s.simulated && browserIssue()
   const enabled = !s.cadenceBlocked && !!r && s.fresh() && !s.busy && !s.stopping && !s.warning
@@ -229,7 +234,7 @@ function App() {
     </header>
     {recovering && <section className="space-y-2">
       <h2>Recovered recording · Paused</h2>
-      <p>Pair your powermeter to resume, or choose Review or finish to export the saved ride. Trainer control stays off until you start ERG.</p>
+      <p>Pair your powermeter to resume, or choose Review or finish to export the saved ride. Restart trainer control separately.</p>
       <button className="record px-4!" disabled={!s.fresh()} onClick={()=>{
         setRecovering(false)
         s.resumeRecording()
@@ -257,7 +262,7 @@ function App() {
       </div>
     </section>)}
     {lastActivity && !s.ride.active && <aside className="space-y-2">
-      <p role="status">Activity finished. {riding && 'ERG is still on. '}{saveStatus}</p>
+      <p role="status">Activity finished. {riding && (manual ? 'Resistance is still on. ' : 'ERG is still on. ')}{saveStatus}</p>
       {allQueues.map(q=>q.status(lastActivity.startedAt) && <p key={q.service}>{q.service} · {q.current===lastActivity.startedAt?'Uploading…':q.status(lastActivity.startedAt)==='review'?'Check service before retrying in Activity history':q.status(lastActivity.startedAt)}</p>)}
       <Exports activity={lastActivity}/>
     </aside>}
@@ -269,22 +274,25 @@ function App() {
       <article className="min-w-0">
         <div className="flex items-center justify-between mb-4">
           <select aria-label="Ride type" style={{maxWidth:'62%'}} disabled={riding || s.stopping}
-            value={workout?.plan.id ?? workout?.plan.name ?? ''} onChange={e=>{
+            value={manual ? "manual" : workout?.plan.id ?? workout?.plan.name ?? ''} onChange={e=>{
+              if (e.target.value==="manual") return preview(undefined,true)
               preview(library.find(p=>p.name===e.target.value) ?? calendar?.plans.find(p=>p.id===e.target.value))
             }}>
             <option value="">Free ride · ERG</option>
+            <option value="manual">Free ride · Resistance</option>
             {library.map(p=><option key={p.name} value={p.name}>{p.name} · {clock(p.blocks.reduce((sum,b)=>sum+b.seconds,0))}</option>)}
             {calendar && calendar.plans.length>0 && <optgroup label="Intervals.icu">
               {calendar.plans.map(p=><option key={p.id} value={p.id}>{p.date} · {p.name}</option>)}
             </optgroup>}
           </select>
           <span className={s.control ? 'text-emerald-400' : 'text-slate-400'}>
-            {s.stopping ? 'Stopping…' : riding ? (confirmed ? 'Control granted' : 'Sending…') : 'Ready to set watts'}
+            {s.stopping ? 'Stopping…' : riding ? (confirmed ? 'Control granted' : 'Sending…') : manual ? 'Resistance off' : 'Ready to set watts'}
           </span>
         </div>
         <div className="metrics grid grid-cols-2 md:grid-cols-4 gap-2">
           <section><Icon name="powermeter"/>Power · 3 s<strong className="text-blue-400">{stats.smooth ?? '—'} <small>W</small></strong></section>
-          <section><Icon name="trainer"/>Target power<strong>{s.stopping ? '—' : allowed(w) ? w : '—'} <small>W</small></strong></section>
+          {manual ? <section><Icon name="trainer"/>Resistance<strong>{s.stopping ? '—' : brake ?? '—'} <small>level</small></strong></section> :
+          <section><Icon name="trainer"/>Target power<strong>{s.stopping ? '—' : allowed(w) ? w : '—'} <small>W</small></strong></section>}
           <section><Icon name="heart"/>Heart rate<strong className="text-rose-400">{s.bpm ?? '—'} <small>bpm</small></strong></section>
           <section><Icon name="cadence"/>Cadence<strong>{s.rpm === undefined ? '—' : Math.round(s.rpm)} <small>rpm</small></strong></section>
         </div>
@@ -294,16 +302,26 @@ function App() {
         <div className="mt-3"><History heart={s.liveHeart} live={s.live} target={s.desired}/></div>}
         <p className="text-center my-4" role="status">
           {s.stopping ? 'Waiting for stop confirmation' : riding ?
-            (confirmed ? <strong className="text-blue-300">{s.matchStatus}</strong> : 'Waiting for trainer confirmation') :
+            (confirmed ? <strong className="text-blue-300">{manual ? 'Fixed resistance · Shift gears to change power' : s.matchStatus}</strong> : 'Waiting for trainer confirmation') :
             s.cadenceStop ? <strong className="text-amber-300">{s.cadenceBlocked ?
-              'ERG off · Pedal at 45 rpm or above to restart' : 'Cadence recovered · Press Start ERG to resume'}</strong> :
+              'Pedal at 45 rpm or above to restart' : 'Cadence recovered · Restart trainer control to resume'}</strong> :
+            manual ? levels ? 'Levels '+levels.min+'–'+levels.max+' · Starts at minimum resistance' :
+              s.slots.trainer?.ready ? 'Trainer does not support manual resistance' : 'Pair a trainer with FTMS resistance control' :
             min + '–' + max + ' W · ' + step + ' W steps' + (!r ? ' · Preview' : '')}
         </p>
         {s.held && <div className="mb-4 text-center">
           <p>Power has not risen. Check the brake and keep a steady cadence before increasing.</p>
           <button className="mt-2 px-5!" onClick={s.allowStep}>Allow one more brake step</button>
         </div>}
-        {!workout && <>
+        {manual && levels && brake !== undefined && <div className="space-y-3">
+          <progress aria-label="Resistance above minimum" className="w-full accent-blue-400" max={levels.max-levels.min} value={brake-levels.min}/>
+          <div className={'adjust grid gap-2 '+(largeStep>levels.step ? 'grid-cols-4' : 'grid-cols-2')}>
+            {(largeStep>levels.step ? [-largeStep,-levels.step,levels.step,largeStep] : [-levels.step,levels.step]).map(delta=>
+              <button key={delta} disabled={!riding || s.stopping || !s.fresh() || brake+delta<levels.min || brake+delta>levels.max}
+                onClick={()=>s.adjustResistance(delta)}>{delta>0?'+':'−'}{Math.abs(delta)}</button>)}
+          </div>
+        </div>}
+        {!workout && !manual && <>
         <div className="adjust grid grid-cols-4 gap-2">
           {[-2,-1,1,2].map(n => {
             const delta = n * jump
@@ -330,10 +348,14 @@ function App() {
             <button className="primary" disabled={!enabled || !allowed(w)} onClick={startWorkout}>{workout.state==='paused'?'Resume':'Start'} workout + ERG</button> :
           riding || s.stopping ?
             stopButton :
+            manual ? <button className="primary" disabled={!enabled || !levels} onClick={s.startResistance}>Start resistance</button> :
             <button className="primary" disabled={!enabled || !allowed(w)} onClick={() => s.selectTarget(w)}>Start ERG{allowed(w) && ' · ' + w + ' W'}</button>}
           {recordButton}
         </div>
-        <p className="text-center mt-3">{!r ? (s.slots.trainer?.ready ? 'ERG unavailable' : 'Recording needs a powermeter. ERG also needs a trainer.') :
+        <p className="text-center mt-3">{manual ?
+          !s.fresh() ? 'Pedal with your Powermeter connected to enable resistance.' :
+          'Adjust the brake with the buttons, then use your gears to pace the effort. Pausing recording leaves resistance on.' :
+          !r ? (s.slots.trainer?.ready ? 'ERG unavailable' : 'Recording needs a powermeter. ERG also needs a trainer.') :
           !s.fresh() ? 'Waiting for fresh powermeter data.' : workout ? 'Recording is independent. Pausing recording leaves the workout running.' : !allowed(w) ? 'Choose a target on the supported grid.' :
           'ERG adjusts resistance using your powermeter. Pausing recording leaves ERG on.'}</p>
       </article>
@@ -364,10 +386,10 @@ function App() {
         {devices.map(([role,title,detail]) => <Device key={role} {...{role,title,detail}} />)}
         </div>
         <div className="flex flex-wrap gap-3 items-center justify-between">
-          <p role="status">{riding ? 'ERG is running' : !s.slots.powermeter?.ready ? 'Choose a power source to begin.' :
-            !s.slots.trainer?.ready ? 'Pair resistance for ERG, or ride with power only.' :
+          <p role="status">{riding ? (manual ? 'Manual resistance is on' : 'ERG is running') : !s.slots.powermeter?.ready ? 'Choose a power source to begin.' :
+            !s.slots.trainer?.ready ? 'Pair a trainer for resistance, or ride with power only.' :
             !r ? 'No supported ERG commands found.' :
-            !s.fresh() ? 'Pedal to enable ERG.' : 'Ready to ride'}</p>
+            !s.fresh() ? 'Pedal to enable trainer control.' : 'Ready to ride'}</p>
           <button className="primary px-8! py-3! text-base!" disabled={!s.slots.powermeter?.ready && !riding}
             onClick={() => showSettings(false)}>{riding ? 'Return to ride' : 'Go to ride'} →</button>
         </div>
@@ -385,6 +407,31 @@ function App() {
           <p className="mt-2">{validFtp ? 'Z1 50% · Z2 70% · Tempo 85% · Threshold 100% · VO₂max 115%. Targets outside trainer limits are disabled.' :
             ftpText ? 'Enter a whole number from 1 to 2000 W.' : 'Enter your FTP to replace fixed watt presets with power zones.'}</p>
         </section>
+        {s.profile && <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2>ERG calibration{s.simulated ? ' · Simulation' : ''}</h2>
+            <button disabled={riding || s.stopping || s.busy || (!s.profile.model.points.length && s.profile.persistent)}
+              onClick={()=>{if (window.confirm('Clear calibration for this trainer and Powermeter?')) s.resetProfile()}}>
+              Reset calibration
+            </button>
+          </div>
+          <p>Hold steady cadence on target for at least 6 seconds to learn a starting command for this pair.
+            Reset after changing gear, tire pressure or roller tension.</p>
+          {s.profile.shifted && <p role="status" className="text-amber-200">The learned command changed significantly.
+            Older points were cleared. Check gear and roller tension.</p>}
+          {!s.profile.persistent && <p role="alert">Local storage unavailable. Changes may be lost on disconnect.</p>}
+          {s.profile.model.points.length > 0 && <details>
+            <summary className="cursor-pointer">Learned commands · {s.profile.model.points.length}</summary>
+            <div className="max-h-48 overflow-auto">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead><tr><th>Goal</th><th>Cadence</th><th>Command</th><th>Learned</th></tr></thead>
+                <tbody>{s.profile.model.points.map(p=><tr key={p.goal+'-'+p.rpm}>
+                  <td>{p.goal} W</td><td>{p.rpm} rpm</td><td>{p.command} W</td><td>{new Date(p.at).toLocaleDateString()}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </details>}
+        </section>}
     <ConnectedServices queue={uploads} paused={uploadsPaused}
       apiKey={intervalsKey} setApiKey={setIntervalsKey} calendar={calendar} disabled={riding || s.stopping || s.ride.active || workout?.state==='paused'}
       preview={preview} change={data=>{

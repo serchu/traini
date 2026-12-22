@@ -27,6 +27,7 @@ export class HybridErg {
   private last?: { at: number; watts: number }
   private since = Infinity
   private stableSince?: number
+  get onTarget() { return this.stableSince !== undefined }
   private baseline?: number
   private increases = 0
 
@@ -39,11 +40,11 @@ export class HybridErg {
     return Math.max(floor, Math.min(ceiling, min + Math.round((value-min)/step)*step))
   }
 
-  select(now: number, goal: number) {
+  select(now: number, goal: number, saved?: number) {
     this.settle(now)
     this.points = this.points.filter(p => now - p.at <= 600000)
     const nearest = this.points.slice().sort((a,b) => Math.abs(a.goal-goal)-Math.abs(b.goal-goal))[0]
-    if (!nearest) return goal
+    if (!nearest) return saved === undefined ? goal : this.align(Math.min(goal,saved),goal)
     // Scale a known conversion for unseen intervals. Never predict an extra
     // increase above the rider's request from a different goal.
     const estimate = nearest.goal === goal ? nearest.command :

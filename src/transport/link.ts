@@ -1,4 +1,5 @@
 export interface Link {
+  id?: string
   name: string
   reconnect?: Connect
   read(id: number): Promise<DataView>
@@ -62,6 +63,7 @@ async function openDevice(device: BluetoothDevice, service:number, lost:()=>void
     const primary = await server.getPrimaryService(service)
     const get = (id: number) => primary.getCharacteristic(id)
     return {
+      id: device.id,
       name: device.name || 'Unnamed device',
       close,
       reconnect: (_,onLost) => openDevice(device,service,onLost),

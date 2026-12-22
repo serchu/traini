@@ -13,7 +13,7 @@ export function UploadPanel({queue,paused,apiKey}:{apiKey:string; queue:UploadQu
     {queue.connected ? <button onClick={()=>queue.disconnect()}>Disable uploads</button> :
       <button className="primary" disabled={paused || !apiKey} onClick={()=>queue.authorize(apiKey)}>Enable uploads</button>}
     {!apiKey && <p>Connect Intervals.icu above to enable uploads.</p>}
-    {paused && <p>Switch to Web Bluetooth and finish recording and ERG to upload.</p>}
+    {paused && <p>Switch to Web Bluetooth and finish recording and trainer control to upload.</p>}
     {queue.message && <p role="status">{queue.message}</p>}
     {queue.failed && queue.connected && <button disabled={paused || !!queue.current} onClick={()=>queue.retry()}>Retry uploads</button>}
     {pending.map(id=><div key={id} className="flex items-center justify-between gap-2">

@@ -55,3 +55,12 @@ it('holds after three unanswered increases and never winds up', () => {
   expect(command).toBe(215)
   expect(loop.status).toContain('no power increase')
 })
+
+it('bounds profile estimates, aligns them to the grid and prefers recent live learning',()=>{
+  const loop = new HybridErg(range)
+  expect(loop.select(0,150,240)).toBe(150)
+  expect(loop.select(0,150,10)).toBe(75)
+  expect(loop.select(0,150,102)).toBe(100)
+  for(let t=0;t<=5000;t+=500) loop.update(t,150,150,85,110)
+  expect(loop.select(6000,150,100)).toBe(110)
+})

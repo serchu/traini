@@ -37,9 +37,17 @@ Finish offers FIT or a local JSON download with UTC start time, simulation flag,
 
 Only the external Cycling Power Service supplies feedback, display and recorded watts. Prefer FTMS target power when advertised with a usable range, including on dual-mode trainers. Machine Status notifications are diagnostic only. Accept zero-padded acknowledgements. A failed command stops the session without changing control paths.
 
-HybridErg aligns commands to the advertised grid within 50–300 W. Start at the selected goal. After acknowledgement wait at least one second and use two fresh readings before correcting. Hold while power moves rapidly toward the goal. Limit each automatic correction to +5 or −25 W and keep commands between half the goal and the goal plus the lesser of 10% or 20 W. Low power, low cadence and three ineffective increases inhibit further increases.
+HybridErg aligns commands to the advertised grid within 50–300 W. Start at the selected goal unless a matching local estimate reduces the command. After acknowledgement wait at least one second and use two fresh readings before correcting. Hold while power moves rapidly toward the goal. Limit each automatic correction to +5 or −25 W and keep commands between half the goal and the goal plus the lesser of 10% or 20 W. Low power, low cadence and three ineffective increases inhibit further increases.
 
-After three seconds of consistent on-target readings, store the goal and command in memory for up to ten minutes. Reuse an exact match or scale the nearest learned command proportionally, capped at the new goal for unseen targets. Stop and disconnect clear calibration.
+After three seconds of consistent on-target readings, store the goal and command in memory for up to ten minutes. Reuse an exact match or scale the nearest learned command proportionally, capped at the new goal for unseen targets. Stop and disconnect clear these live observations. They take priority over the persistent profile.
+
+CalibrationProfile uses localStorage keyed by the browser Bluetooth IDs of the trainer and external meter, the FTMS watt range and a separate simulation flag. Missing IDs disable persistence. Storage failure leaves the model usable in memory. The profile holds up to 64 points, ignores points older than 30 days and never supplies measured power. Calibration observes six continuous seconds on target at the same acknowledged command and cadence within 3 rpm of the initial reading (50–150 rpm). A gap over two seconds interrupts learning. A new command differing from a nearby scaled estimate by more than 15% of goal replaces the old profile.
+
+When live observations are absent, look for a point within 5 rpm and 20% of the requested goal, with crank data newer than two seconds. Scale its command proportionally and apply the existing grid and bounds, capped at the requested goal. Pairing and loading a profile never issue commands. Manual reset requires ERG to be off. Direct resistance uses its existing independent controller.
+
+## Manual free ride
+
+Manual resistance and ERG are mutually exclusive. Session keeps a requested brake level separate from the watt goal. Both modes use the same FTMS control request, start, acknowledged command queue and stop path. Manual starts send the advertised minimum first. Subsequent rider adjustments use the device grid, bounded to 5% of the range per press or one increment on coarser trainers. The latest requested level replaces pending adjustments. No power goal is set, so meter packets update the screen, recorder and safety checks without running a feedback controller. The activity summary retains a stop button and uploads wait for trainer control to end.
 
 ## Direct resistance fallback
 

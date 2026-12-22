@@ -1,3 +1,4 @@
+import { CalibrationProfile } from './calibrationProfile'
 import { HeartTrace } from './domain/heartTrace'
 import { Workout } from './domain/workout'
 import { HybridErg, targetPower } from './domain/hybrid'
@@ -160,6 +161,22 @@ export class Session {
   logs: string[] = []
   simulated = true
   private powerRange?: Range
+  profile?: CalibrationProfile
+
+  private loadProfile() {
+    const trainer = this.slots.trainer
+    const meter = this.slots.powermeter
+    if (!trainer?.ready || !meter?.ready || !this.powerRange || !trainer.link?.id || !meter.link?.id) return
+    this.profile = new CalibrationProfile(this.powerRange,trainer.link.id,meter.link.id,this.simulated)
+    this.log('ERG calibration · '+this.profile.model.points.length+' saved points')
+  }
+
+  resetProfile = () => {
+    if (!this.profile || this.control || this.busy || this.stopping || this.desired!==undefined) return
+    this.profile.reset()
+    this.log(this.profile.persistent ? 'ERG calibration cleared' : 'Could not clear stored calibration')
+  }
+
   private hybrid?: HybridErg
   private pendingWatts?: number
   appliedWatts?: number
@@ -175,6 +192,10 @@ export class Session {
   private started = false
   trainerError = ''
   desired?: number
+  private manualLevel?: number
+  get manual() { return this.manualLevel !== undefined }
+  get controlling() { return this.manual || this.desired !== undefined }
+  get resistanceTarget() { return this.manualLevel }
   constructor(private readonly mock = createMockBike()) {}
   get matchStatus() { return this.hybrid?.status ?? this.loop?.status }
   get held() { return !!this.loop?.held && this.control && !this.busy && !this.stopping }
@@ -193,6 +214,17 @@ export class Session {
       const prior = this.hybrid.status
       const rpm = this.crank && now-this.crankAt >= 2000 ? 0 : this.rpm
       const next = this.hybrid.update(now,this.desired,raw,rpm,this.appliedWatts)
+      if (this.profile && this.hybrid.onTarget) {
+        const learned = this.profile.model.observe(now,Date.now(),this.desired,this.appliedWatts,rpm)
+        if (learned) {
+          this.profile.save()
+          if (learned==='changed') {
+            this.profile.shifted = true
+            this.log('Calibration shifted · old points discarded. Check gear and roller tension.')
+          }
+          this.log('ERG calibration · '+this.desired+' W at '+this.profile.model.points[0].rpm+' rpm → '+this.appliedWatts+' W command')
+        }
+      } else this.profile?.model.interrupt()
       if (next !== undefined || prior !== this.hybrid.status || now-this.lastTraceAt >= 3000) {
         this.log('Goal ' + this.desired + ' W · meter ' + raw + ' W · command ' +
           this.appliedWatts + ' W · ' + this.hybrid.status)
@@ -242,12 +274,12 @@ export class Session {
   }
 
   private checkCadence(now: number) {
-    if (this.desired === undefined || this.stopping) return
+    if (!this.controlling || this.stopping) return
     const stalled = Number.isFinite(this.crankAt) && now - this.crankAt >= 3000
     const low = this.lowSince !== undefined && now - this.lowSince >= 2000
     if (!stalled && !low) return
     this.cadenceStop = true
-    this.log(stalled ? 'ERG safety stop · no crank movement' : 'ERG safety stop · below 45 rpm')
+    this.log((this.manual ? 'Resistance' : 'ERG') + ' safety stop · ' + (stalled ? 'no crank movement' : 'below 45 rpm'))
     this.halt()
   }
 
@@ -409,7 +441,12 @@ export class Session {
         }
         this.changed()
       })
-      if (current()) { slot.retry = undefined; slot.ready = true; this.log(role + ' connected · ' + link.name) }
+      if (current()) {
+        slot.retry = undefined
+        slot.ready = true
+        if (role !== 'heart') this.loadProfile()
+        this.log(role + ' connected · ' + link.name)
+      }
     } catch (e) {
       if (current()) {
         this.log(role + ' error ' + e)
@@ -423,11 +460,12 @@ export class Session {
     const slot = this.slots[role]
     if (!slot) return
     delete this.slots[role]
+    if (role !== 'heart') this.profile = undefined
     if (role === 'trainer') {
       this.workout?.pause()
       if (this.control || this.busy) this.warn()
       this.trainer?.cancel()
-      this.trainer = this.desired = undefined
+      this.trainer = this.manualLevel = this.desired = undefined
       this.levels = this.loop = this.level = undefined
       this.hybrid = this.powerRange = this.appliedWatts = this.pendingWatts = undefined
       this.started = this.control = this.busy = this.stopping = false
@@ -448,27 +486,55 @@ export class Session {
   halt = () => {
     this.workout?.pause()
     if (this.stopping || !(this.control || this.busy)) return
-    this.pendingWatts = this.desired = undefined
+    this.manualLevel = this.pendingWatts = this.desired = undefined
     this.stopping = true
     this.log('Stop requested · verify resistance')
     if (!this.busy) void this.command('stop')
   }
 
-  selectTarget(watts: number) {
-    if (!this.range || this.warning || this.stopping || !this.fresh() || document.hidden) return
-    const { min, max, step } = this.range
-    if (!Number.isInteger(watts) || watts < min || watts > max || (watts-min)%step) return
-    if (this.desired === watts || this.cadenceBlocked) return
-    if (this.desired === undefined) {
+  private canSetLoad() {
+    if (!this.range || this.warning || this.stopping || !this.fresh() || document.hidden || this.cadenceBlocked) return false
+    if (!this.controlling) {
       this.cadenceStop = false
       if (Number.isFinite(this.crankAt) && performance.now() - this.crankAt >= 3000 ||
           this.rpm !== undefined && this.rpm < 45) {
         this.cadenceStop = true
         this.changed()
-        return
+        return false
       }
     }
-    this.pendingWatts = this.hybrid?.select(performance.now(), watts)
+    return true
+  }
+
+  startResistance = () => {
+    if (!this.levels || this.workout || this.controlling || this.busy || !this.canSetLoad()) return
+    this.manualLevel = this.levels.min
+    this.log('Manual resistance · starting at minimum ' + this.manualLevel)
+    this.flushTarget()
+    this.changed()
+  }
+
+  adjustResistance(delta:number) {
+    const range = this.levels
+    if (!range || this.manualLevel === undefined || !this.canSetLoad() || !Number.isInteger(delta) ||
+        delta % range.step || Math.abs(delta)>Math.max(range.step,(range.max-range.min)/20)) return
+    const next = this.manualLevel + delta
+    if (next < range.min || next > range.max) return
+    this.manualLevel = next
+    this.flushTarget()
+    this.changed()
+  }
+
+  selectTarget(watts: number) {
+    if (this.manual || !this.range || this.desired === watts || !this.canSetLoad()) return
+    const { min, max, step } = this.range
+    if (!Number.isInteger(watts) || watts < min || watts > max || (watts-min)%step) return
+    this.profile?.model.interrupt()
+    const now = performance.now()
+    const saved = now-this.crankAt<2000 ? this.profile?.model.estimate(watts,this.rpm,Date.now()) : undefined
+    this.pendingWatts = this.hybrid?.select(now, watts, saved)
+    if (this.desired===undefined && saved!==undefined && this.pendingWatts!==watts)
+      this.log('Saved calibration · starting command '+this.pendingWatts+' W for '+watts+' W goal')
     this.loop?.cancelStep()
     this.desired = watts
     this.log('ERG goal ' + watts + ' W')
@@ -478,12 +544,15 @@ export class Session {
 
   // While a procedure is pending, keep only the latest rider selection.
   private flushTarget() {
-    if (this.busy || this.desired === undefined) return
+    if (this.busy || !this.controlling) return
     if (!this.control) {
       this.trainerError = ''
       void this.command('request')
     } else if (!this.started) void this.command('start')
-    else if (this.hybrid && this.pendingWatts !== undefined) {
+    else if (this.manualLevel !== undefined && this.levels) {
+      const next = this.level === undefined ? this.levels.min : this.manualLevel
+      if (next !== this.level) void this.command('level',next)
+    } else if (this.hybrid && this.pendingWatts !== undefined) {
       if (this.pendingWatts !== this.appliedWatts) void this.command('watts',this.pendingWatts)
     } else if (this.levels && this.loop) {
       if (this.level === undefined) void this.command('level',this.levels.min)

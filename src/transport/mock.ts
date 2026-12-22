@@ -13,6 +13,7 @@ export function createMockBike(support: 'both' | 'power' | 'resistance' = 'both'
     let count = 0
     let effort = 165
     return {
+      id: "mock-"+service,
       name: service === 0x1826 ? 'Mock ZPro' : service === 0x1818 ? 'Mock Powermeter' : 'Mock HR',
       async read(id) { return id === 0x2acc ? view(0,0,0,0,support === 'both' ? 12 : support === 'power' ? 8 : 4,0,0,0) : id === 0x2ad6 ? view(0,0,200,0,1,0) : view(0,0,232,3,5,0) },
       async subscribe(id, receive) {
@@ -40,7 +41,10 @@ export function createMockBike(support: 'both' | 'power' | 'resistance' = 'both'
           native = true
           load = bytes[1] | (bytes[2] << 8)
         }
-        else if (op === 4 && started && support !== 'power') load = 65 + (bytes[1] | (bytes[2] << 8)) * 2
+        else if (op === 4 && started && support !== 'power') {
+          native = false
+          load = 65 + (bytes[1] | (bytes[2] << 8)) * 2
+        }
         else if (op === 8) {
           started = controlled = false
           load = undefined

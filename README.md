@@ -53,6 +53,17 @@ On **Ride**, the two controls work independently.
 
 The live graph and three-second power display run even outside recording. Keep the tab visible. Loss of power meter data stops ERG and leaves a gap in the recording. Reconnect the meter to resume samples. ERG requires an explicit restart.
 
+### Free ride with fixed resistance
+
+For a self-paced FTP test, select **Ride → Free ride · Resistance**. This mode requires a trainer with FTMS resistance control and fresh external Powermeter readings. The displayed level is the trainer’s brake setting. It has no fixed conversion to watts or road gradient.
+
+1. Warm up in either free ride mode. If ERG is active, press **Stop ERG** and wait for confirmation before switching.
+2. Pedal and press **Start resistance**. Each start uses the minimum supported level. Increase it gradually until your gears give you room to ride harder or easier. On a ZPro reporting levels 0–200 in steps of 1, the buttons adjust by 1 or 10 levels.
+3. Leave the brake setting fixed and shift gears to pace the effort. Press **Start recording** at the start of the timed test to track elapsed time and mean power for just that effort.
+4. Press **Pause** at the end of the test to freeze the summary. **Stop resistance** releases the brake separately. Check for the stop acknowledgement and verify that the brake releases. Finish and save the recording.
+
+This mode leaves FTP unchanged. It never adjusts load to chase watts or learns ERG calibration. Low cadence, stale external power, a hidden tab or a lost meter connection still trigger a stop request. After a trainer disconnect, check resistance manually.
+
 ## Structured workouts
 
 Set FTP under Devices & Settings. A blank FTP uses a visible 200 W example reference. Check the planned targets before starting. The Ride menu offers Free ride and four built-in workouts. Hover over a block in the workout graph to see its duration and target power.
@@ -138,13 +149,24 @@ To test with mock devices, record for a minute, simulate a powermeter loss, veri
 
 ## ERG
 
-Start at a low, comfortable target. The first command requests the selected watts directly from the trainer. If your trainer underestimates power, this can feel harder than expected. Watch the external meter and use Stop ERG if needed.
+Start at a low, comfortable target. Without a matching calibration, the first command requests the selected watts directly from the trainer. If your trainer underestimates power, this can feel harder than expected. Watch the external meter and use Stop ERG if needed.
 
-Hold a steady cadence and gear. TrainiApp compares fresh Powermeter readings with your goal and adjusts the trainer command. Once readings settle near the goal for several seconds, it remembers the command for that effort and estimates commands for new targets. Stop ERG clears this calibration. Restart after changing gear or roller tension.
+Hold a steady cadence and gear. TrainiApp compares fresh Powermeter readings with your goal and adjusts the trainer command. Once readings settle near the goal for several seconds, it remembers the command for that effort and estimates commands for new targets. Stopping ERG clears the current control loop and retains the local profile.
 
 To check interval response, hold a comfortable effort until stable, switch to a second comfortable target and back, then repeat. Compare timestamps for the goal change, TX 5, acknowledgement and external meter readings in Devices & Settings. The dashboard averages three seconds of power and can lag the latest sample. The mock bike simulates a meter reading 1.5 times the trainer command at steady state. Actual response depends on your hardware.
 
 If discovery finds no usable FTMS power range, TrainiApp can use supported direct resistance control (TX 4, RX 128 4 1). This starts at minimum resistance and learns brake levels from stable power and cadence. If resistance stops responding, stop ERG and inspect the trainer. A failed watt command never triggers a switch to resistance control.
+
+### Local ERG calibration
+
+Pair a trainer that supports FTMS target power and a Powermeter that sends cadence. Open **Devices & Settings → ERG calibration** to review learned commands for that pair. The app learns automatically while ERG is active, even without recording.
+
+- Hold steady cadence and stay on target for at least six seconds after the trainer settles. The profile stores goal watts, cadence, acknowledged command and date in this browser.
+- On a later ride, pedal until cadence appears before pressing **Start ERG**. With a similar goal and cadence, the app can start with a lower command. The displayed target stays the same. Live feedback from the external meter takes priority.
+- After changing gear, tire pressure or roller tension, stop ERG and choose **Reset calibration** for the connected pair. A large change in learned commands also clears older points. This comparison cannot identify the physical cause.
+- Profiles expire point by point after 30 days. Mock devices have their own profile. Resistance-only trainers continue to start at minimum brake.
+
+To try it with mock devices, ride at 150 W for 30 seconds. Stop ERG, inspect **Learned commands**, then reload, reconnect and wait for cadence. Start at 150 W again and check the diagnostic log for the saved starting command.
 
 ### Low cadence safeguard
 
@@ -157,7 +179,7 @@ With a cadence-capable Powermeter, ERG requests a stop after two seconds below 4
 1. Secure the bike according to the trainer manual. Wake the pedals and HR strap, power the trainer and close competing Bluetooth apps. Keep the page visible and the computer awake.
 2. Select Web Bluetooth. Use the Powermeter card for a separate Bluetooth Cycling Power meter. Connect each role separately. Confirm only your own external meter. Compare device names against your known equipment.
 3. Check FTMS feature masks and displayed range. Check the log for the selected control path and supported range. Pedal gently and check watts, cadence if transmitted, and HR. With pedals disconnected verify watts remain blank even with the trainer connected.
-4. Reconnect pedals and wait for fresh samples. Select the lowest comfortable supported setpoint and press Start ERG. Check the diagnostic log in chronological order (newest is displayed first). Expect Request Control (TX 0, RX 128 0 1), Start/Resume (TX 7, RX 128 7 1), then Set Target Power (at 100 W, TX 5 100 0, RX 128 5 1 with possible trailing zeros). Change to a second comfortable target while keeping cadence steady. Verify the pedal response separately. Acknowledgements alone cannot confirm physical resistance.
+4. Reconnect pedals and wait for fresh samples. Select the lowest comfortable supported setpoint and press Start ERG. Check the diagnostic log in chronological order (newest is displayed first). Expect Request Control (TX 0, RX 128 0 1), Start/Resume (TX 7, RX 128 7 1), then Set Target Power (at 100 W without a saved estimate, TX 5 100 0, RX 128 5 1 with possible trailing zeros). Change to a second comfortable target while keeping cadence steady. Verify the pedal response separately. Acknowledgements alone cannot confirm physical resistance.
 5. Press Stop ERG. After an active watt target on the ZPro, look for minimum resistance (TX 4 0 0) followed by Stop. Expect TX 8 1 and RX 128 8 1. Verify resistance has released. Choose a different comfortable goal while stopped and check that Start ERG requests that goal. Stop again before disconnecting. If unconfirmed, stop pedaling and check the trainer manually. Test unexpected radio loss first in simulation and only with the physical trainer unloaded.
 6. Record browser, OS, firmware, feature masks, results and any errors when reporting compatibility. Remove identifying device names before sharing logs.
 

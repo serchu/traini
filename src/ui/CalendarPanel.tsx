@@ -75,7 +75,7 @@ export function CalendarPanel({calendar,change,disabled,preview,apiKey,setApiKey
         catch { setMessage('Unable to clear local storage.') }
       }}>Clear calendar</button>}
     </div>
-    {disabled && <p>Sync is available outside recording and ERG. For a paused workout, return to Ride to resume or switch plans.</p>}
+    {disabled && <p>Sync is available outside recording and trainer control. For a paused workout, return to Ride to resume or switch plans.</p>}
     {message && <p role="status">{message}</p>}
     {calendar && calendar.skipped>0 && <p className="text-amber-300">{calendar.skipped} omitted · Unsupported or incomplete power workouts.</p>}
     {calendar?.plans.length===0 && <p>No supported cycling workouts in this date range.</p>}
