@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Traini</title>
+  <rect width="64" height="64" rx="13" fill="#0a0d14"/>
+  <path fill="#59f7cd" d="M12 12h8L12 24H5z"/>
+  <path fill="#4ca6ff" d="M23 12h37l-7 12H41l-6 12h8L20 60l7-17h-8l8-19H15z"/>
+</svg>

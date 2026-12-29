@@ -1,3 +1,4 @@
+import type { IntervalsKey } from './localIntervals'
 import type { OAuthService } from '../domain/destinations'
 import { encodeFit } from '../domain/fit'
 import type { Activity } from '../session'
@@ -36,7 +37,7 @@ export async function connect(service:OAuthService,remember=false) {
 }
 
 export function providerUpload(service:OAuthService) {
-  return async (activity:Activity,_key:string,signal:AbortSignal):Promise<'uploaded'|'duplicate'>=>{
+  return async (activity:Activity,_key:IntervalsKey,signal:AbortSignal):Promise<'uploaded'|'duplicate'>=>{
     if (activity.simulated!==false || !activity.samples.length || activity.durationMs<=0)
       throw new UploadError('Only real recordings can be uploaded.')
     const result = await local(service,'upload',new Blob([encodeFit(activity)],{type:'application/octet-stream'}),signal)

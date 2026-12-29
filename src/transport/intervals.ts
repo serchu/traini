@@ -1,14 +1,16 @@
+import type { IntervalsKey } from './localIntervals'
+import { intervalsRequest, localIntervals } from './localIntervals'
 import { localDay, parseCalendar, type Calendar } from '../domain/calendar'
 
 export class CalendarAccessError extends Error {}
 
-export async function syncCalendar(key:string, signal:AbortSignal, now=new Date()) {
-  const secret = key.trim()
-  if (!/^[!-~]+$/.test(secret)) throw Error('Enter your Intervals.icu API key.')
+export async function syncCalendar(key:IntervalsKey, signal:AbortSignal, now=new Date()) {
+  const secret = typeof key==='string' ? key.trim() : key
+  if (secret!==localIntervals && !/^[!-~]+$/.test(secret)) throw Error('Enter your Intervals.icu API key.')
   const query = new URLSearchParams({
     category:'WORKOUT',resolve:'true',oldest:localDay(now),newest:localDay(now,13)
   })
-  const response = await fetch('https://intervals.icu/api/v1/athlete/0/events?'+query,{
+  const response = secret===localIntervals ? await intervalsRequest('calendar?'+query,signal) : await fetch('https://intervals.icu/api/v1/athlete/0/events?'+query,{
     headers:{Authorization:'Basic '+btoa('API_KEY:'+secret),Accept:'application/json'},
     credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal
   })

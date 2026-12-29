@@ -1,6 +1,7 @@
+import type { IntervalsKey } from '../transport/localIntervals'
 import type { UploadQueue } from '../uploadQueue'
 
-export function UploadPanel({queue,paused,apiKey}:{apiKey:string; queue:UploadQueue; paused:boolean}) {
+export function UploadPanel({queue,paused,apiKey}:{apiKey:IntervalsKey; queue:UploadQueue; paused:boolean}) {
   const pending = queue.pending
   return <section className="space-y-3">
     <div className="flex flex-wrap justify-between gap-2">
@@ -8,7 +9,7 @@ export function UploadPanel({queue,paused,apiKey}:{apiKey:string; queue:UploadQu
       <span>{pending.length} queued · {paused?'Paused':!navigator.onLine?'Offline':queue.current?'Uploading…':
         queue.connected?'Enabled for this tab':'Disabled'}</span>
     </div>
-    <p>Enabling uploads sends all queued FIT files, including power and heart rate, to the account for this key. Uploads wait until the ride ends. Your key stays in memory in this tab.</p>
+    <p>Enabling uploads sends all queued FIT files, including power and heart rate, to the account for this key. Uploads wait until the ride ends. Upload permission lasts for this tab until reload or disconnect.</p>
     <p>When enabled, Intervals.icu is checked by default in the paused activity summary. Uncheck it to skip a ride.</p>
     {queue.connected ? <button onClick={()=>queue.disconnect()}>Disable uploads</button> :
       <button className="primary" disabled={paused || !apiKey} onClick={()=>queue.authorize(apiKey)}>Enable uploads</button>}

@@ -1,3 +1,4 @@
+import { intervals } from './intervals.mjs'
 import { sessionStore, rememberSeconds } from './sessionStore.mjs'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -24,11 +25,13 @@ export function middleware(env, store=sessionStore(env)) {
       const origin = (req.socket.encrypted?'https://':'http://')+host
       const url = new URL(req.url,origin)
       const route = /^\/api\/traini\/(strava|suunto)\/(connect|callback|status|disconnect|upload)$/.exec(url.pathname)
-      if (!route) return reply(404,{})
-      const [,name,action] = route
+      const local = /^\/api\/traini\/intervals\/(status|calendar|upload)$/.exec(url.pathname)
+      if (!route && !local) return reply(404,{})
+      const [,name,action] = route ?? [null,'intervals',local[1]]
       if (action==='callback' ? req.method!=='GET' :
         req.method!=='POST' || req.headers.origin!==origin || req.headers['x-traini']!=='1')
         return reply(403,{})
+      if (local) return await intervals(req,res,url,action,env.INTERVALS_API_KEY?.trim(),reply)
       const p = provider(name,env,origin)
       const cookie = 'traini_'+name+'_'+url.port
       const sid = (req.headers.cookie||'').split('; ').find(c=>c.startsWith(cookie+'='))?.slice(cookie.length+1)
@@ -116,13 +119,16 @@ export function middleware(env, store=sessionStore(env)) {
   }
 }
 
+export function localApi(root) {
+  const env = {...readEnv(join(root,'.env')),...process.env}
+  const store = sessionStore(env)
+  store.prune()
+  return middleware(env,store)
+}
+
 export function localOAuth() {
   function install(server) {
-    if (server.config.mode==='test') return
-    const env = {...readEnv(join(server.config.root,'.env')),...process.env}
-    const store = sessionStore(env)
-    store.prune()
-    server.middlewares.use(middleware(env,store))
+    if (server.config.mode!=='test') server.middlewares.use(localApi(server.config.root))
   }
   return {name:'traini-local-oauth',configureServer:install,configurePreviewServer:install}
 }

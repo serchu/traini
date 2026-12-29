@@ -1,3 +1,5 @@
+import { localIntervals } from './transport/localIntervals'
+import { syncCalendar } from './transport/intervals'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Decoder, Stream } from '@garmin/fitsdk'
 import { UploadQueue } from './uploadQueue'
@@ -156,4 +158,15 @@ it('sends identical FIT bytes to each destination and isolates duplicate results
   const fit = payloads.get('https://intervals.icu/api/v1/athlete/0/activities')
   expect(payloads.get('/api/traini/strava/upload')).toEqual(fit)
   expect(payloads.get('/api/traini/suunto/upload')).toEqual(fit)
+})
+
+it('routes server-managed sync and uploads locally without browser authorization headers',async()=>{
+  post.mockResolvedValueOnce(new Response('[]')).mockResolvedValueOnce(response(201,[{id:'i12'}]))
+  const signal = new AbortController().signal
+  await syncCalendar(localIntervals,signal)
+  await expect(uploadFit(activity,localIntervals,signal)).resolves.toBe('uploaded')
+  expect(post.mock.calls[0][0]).toMatch(/^\/api\/traini\/intervals\/calendar\?/)
+  expect(post.mock.calls[1][0]).toBe('/api/traini/intervals/upload')
+  expect(post.mock.calls[1][1].body).toBeInstanceOf(Blob)
+  for(const [,init] of post.mock.calls) expect(init.headers).toEqual({'X-Traini':'1'})
 })

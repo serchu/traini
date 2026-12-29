@@ -1,3 +1,4 @@
+import type { IntervalsKey } from '../transport/localIntervals'
 import { CalendarPanel, type CalendarProps } from './CalendarPanel'
 import { UploadPanel } from './UploadPanel'
 import type { UploadQueue } from '../uploadQueue'
@@ -7,7 +8,7 @@ import { oauthServices } from '../domain/destinations'
 type Props = CalendarProps & { queue: UploadQueue; paused: boolean }
 
 export function ConnectedServices({queue,paused,...calendar}:Props) {
-  function connect(key:string) {
+  function connect(key:IntervalsKey) {
     if (key !== calendar.apiKey) queue.disconnect()
     calendar.setApiKey(key)
   }

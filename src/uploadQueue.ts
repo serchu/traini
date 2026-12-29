@@ -1,3 +1,4 @@
+import type { IntervalsKey } from './transport/localIntervals'
 import { providerUpload } from './transport/oauth'
 import type { Destination } from './domain/destinations'
 import { readActivity } from './activities'
@@ -8,7 +9,7 @@ type Status = 'queued'|'uploaded'|'duplicate'|'review'
 
 // Storage contains only activity IDs and delivery states. FIT is regenerated from IndexedDB.
 export class UploadQueue {
-  private key = ''
+  private key:IntervalsKey = ''
   private request?: AbortController
   private held = false
   private paused = true
@@ -53,8 +54,8 @@ export class UploadQueue {
   remove(id:string) {
     if (this.current!==id && ['queued','review'].includes(this.status(id)??'')) this.store(id)
   }
-  authorize(key:string) {
-    this.key = key.trim()
+  authorize(key:IntervalsKey) {
+    this.key = typeof key==='string' ? key.trim() : key
     this.retry()
   }
   disconnect() {

@@ -8,7 +8,11 @@ TrainiApp is an open-source indoor cycling app that runs locally in your browser
 
 *All screenshots show TrainiApp with mock Bluetooth devices and a sample FTP of 250 W. Simulated activities stay local.*
 
-[Local setup](#local-setup) · [Free ride](#free-ride) · [Structured workouts](#structured-workouts) · [Activity history](#activity-history-and-export) · [Connected services](#connected-services-and-activity-uploads) · [Roadmap](#roadmap)
+[Raspberry Pi installation](deploy/README.md) · [Local setup](#local-setup) · [Free ride](#free-ride) · [Structured workouts](#structured-workouts) · [Activity history](#activity-history-and-export) · [Connected services](#connected-services-and-activity-uploads) · [Roadmap](#roadmap)
+
+## Raspberry Pi server
+
+From an existing checkout on the Pi, run `./deploy/install.sh` as your normal user with Node.js 22.12+ active. It builds the app and enables the production server at boot. On the laptop, run `ssh -NT -L 127.0.0.1:5173:127.0.0.1:5173 user@raspberrypi.local` with your Pi login and open [localhost:5173](http://localhost:5173). See the [Pi guide](deploy/README.md) for credentials, updates and optional automatic SSH forwarding.
 
 ## Local setup
 
@@ -26,7 +30,7 @@ To run the tests and serve the production build, stop the development server and
 ```sh
 npm test
 npm run build
-npm run preview -- --host localhost --port 5173 --strictPort
+npm start
 ```
 
 Use the same hostname, port and browser profile to keep access to local history, cached workouts and recovery data. To verify offline operation, disconnect from the internet, leave Bluetooth and the local server running and reload the page. Calendar sync, service authorization and uploads need internet access.
@@ -85,8 +89,10 @@ When an HR monitor is paired, a pink line overlays both the free ride and workou
 
 ## Intervals.icu calendar
 
-1. Open **Devices & Settings → Connected services → Intervals.icu** on your own local instance. Get your personal API key from [Intervals.icu Settings](https://intervals.icu/settings). Keep the key private. Enter it only in the app, never in a chat or bug report.
-2. Select **Connect & sync** while online. TrainiApp reads the next 14 days including today. It sends the key directly to Intervals.icu, clears the input, and saves the converted workouts in this browser. Use **Sync calendar** for later refreshes in this tab. Disconnecting or reloading clears the key and disables uploads. Cached plans remain available until you clear them. No changes are made to your calendar.
+1. Open **Devices & Settings → Connected services → Intervals.icu** on your own local instance. Get your personal API key from [Intervals.icu Settings](https://intervals.icu/settings). Keep the key private. Choose one of these options.
+   - On a private computer, set `INTERVALS_API_KEY` in the ignored root `.env` and restart the server. Development, preview and production use the local server for calendar sync and uploads. Anyone with access to the local app can use the configured account. Never use a `VITE_` prefix or publish this file.
+   - Leave the variable blank to enter your key in the app for this tab. Static deployments use this option.
+2. Select **Connect & sync** while online. TrainiApp reads the next 14 days including today. The app saves converted workouts in this browser. A configured server key stays on the server. Use **Sync calendar** for later refreshes in this tab. Disconnecting or reloading clears the tab’s connection and disables uploads. To remove the server key, clear its value in `.env` and restart the server. Cached plans remain available until you clear them. No changes are made to your calendar.
 3. Choose **Preview ride** beside today's suggestion or another workout. Expand **Review blocks** and check times and watts. Imported plans use fixed Intervals.icu watts. Local FTP still controls recording metrics. Previewing a workout does not activate the trainer.
 4. Pair your devices and press **Start workout + ERG**. Start recording separately if desired. All usual safety stops, ±5 W adjustments and recording controls apply.
 5. For an offline check, reload the same local address with internet disconnected and the local server running. Select a cached plan under **Ride → Intervals.icu**. Check it with mock devices before riding.
@@ -117,14 +123,14 @@ Uploads wait until recording and ERG have stopped. If you finish offline, the qu
 
 ### Strava and Suunto setup
 
-Use the local Vite server for OAuth. A static copy of dist alone cannot perform the secret exchange. Keep the app on loopback. Use one browser profile and one account per service. Use the same hostname and port every time for browser history and callback URLs.
+Use the local Node server or Vite for OAuth. A static copy of dist alone cannot perform the secret exchange. Keep the app on loopback. Use one browser profile and one account per service. Use the same hostname and port every time for browser history and callback URLs.
 
-1. Choose a stable address. For example, run `npm run dev -- --host localhost --port 5173 --strictPort`. For a built version use `npm run build` then `npm run preview -- --host localhost --port 5173 --strictPort` with the dev server stopped.
+1. Choose a stable address. For example, run `npm run dev -- --host localhost --port 5173 --strictPort`. For a built version use `npm run build` then `npm start` with the dev server stopped.
 2. Both the web server and [Python scripts](suunto_sync/README.md) read **one `.env` in the repository root**. For a new installation, run `cp -n .env.example .env` and `chmod 600 .env`. Fill in the services you use from [the template](.env.example). Existing process environment variables take precedence. Keep secrets out of Git and never prefix them with `VITE_`.
 3. Configure the providers you want to connect.
    - [Strava](https://www.strava.com/settings/api) uses `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET`. Set the callback domain to `localhost`. The app requests `activity:write` and builds the callback URL from the current origin, e.g. `http://localhost:5173/api/traini/strava/callback`.
    - [Suunto](https://apizone.suunto.com/how-to-start) uses `SUUNTO_CLIENT_ID`, `SUUNTO_CLIENT_SECRET` and `SUUNTO_SUBSCRIPTION_KEY`. Set `SUUNTO_REDIRECT_URI=http://localhost:5173/api/traini/suunto/callback` and register that exact URL. Use `http://localhost:5173` for the web app. Uploads require Workout Upload API access. The Python scripts share the app credentials and callback but keep their own tokens.
-4. Restart Vite after changing credentials. Under **Devices & Settings → Connected services** check the exact callback shown for your origin, allow popups, click Connect and approve each service. Connecting enables delivery of already queued rides. Review pending entries first. Disconnect clears the local session. Revoke the grant at the provider to remove authorization there.
+4. Restart the server after changing credentials. Under **Devices & Settings → Connected services** check the exact callback shown for your origin, allow popups, click Connect and approve each service. Connecting enables delivery of already queued rides. Review pending entries first. Disconnect clears the local session. Revoke the grant at the provider to remove authorization there.
 5. Finish a short real ride with just one destination selected and verify it there before enabling other routes. Strava uses your account settings. Suunto requests PRIVATE and disables notifications. Check for an existing activity before retrying an unconfirmed request from Activity history. Do not rely on third-party deduplication.
 
 By default, authorization lasts for the browser session, up to 24 hours or a server restart. On a private computer, select **Remember on this device for 30 days** before connecting Strava or Suunto. If already connected, disconnect and reconnect to opt in. Use the same browser profile, hostname and port after restarting. Returning to the app can resume queued uploads. Disconnect removes the local session. Clearing cookies, changing credentials or revoking provider access can require reconnection. The queue survives reloading. The web app never edits the Python token store. No cloud server is deployed.
@@ -134,8 +140,8 @@ By default, authorization lasts for the browser session, up to 24 hours or a ser
 1. Under **Devices & Settings → Activity history**, expand a real recording and choose **Queue upload** beside Intervals.icu. You can do this offline. Simulations are excluded.
 2. Review queued rides under **Connected services → Activity uploads**. Remove any you do not want sent. Use one browser tab and one Intervals.icu account per browser profile.
 3. Connect Intervals.icu above and choose **Enable uploads**. This sends all queued FIT files to the account associated with that key, including recorded sensor data. Calendar access is separate. No separate server is needed.
-4. Enabling uploads preselects Intervals.icu in the paused activity summary. Calendar access alone leaves it unchecked. Only rides with that box still checked at finish are queued after a successful local save. Sending waits until recording and ERG stop. Use **Disable uploads** to keep calendar access or **Disconnect** to forget the key. Clear the selection at finish to skip one ride.
-5. The queue survives reloads. The key and upload authorization do not. While the tab stays authorized, uploads resume on reconnect. After a reload, enable uploads again. For an unconfirmed response check the destination before retrying. Removing a local activity does not delete a remote copy.
+4. Enabling uploads preselects Intervals.icu in the paused activity summary. Calendar access alone leaves it unchecked. Only rides with that box still checked at finish are queued after a successful local save. Sending waits until recording and ERG stop. Use **Disable uploads** to keep calendar access or **Disconnect** to end the tab connection. Clear the selection at finish to skip one ride.
+5. The queue survives reloads. Reconnect and re-enable uploads after reloading, even when using the server key. While the tab stays authorized, uploads resume on reconnect. For an unconfirmed response check the destination before retrying. Removing a local activity does not delete a remote copy.
 
 ## Ride reliability
 
@@ -187,7 +193,7 @@ Compatibility depends on the device, firmware, browser and OS. See [architecture
 
 ## Web Bluetooth unavailable
 
-This error occurs before device discovery. Open the Vite localhost URL on the computer with the Bluetooth adapter. Plain HTTP on a LAN IP can hide the API. On Linux, if Chrome still lacks Web Bluetooth, see [Chrome's Web Bluetooth guidance](https://developer.chrome.com/docs/capabilities/bluetooth). Enable `chrome://flags/#experimental-web-platform-features` and relaunch Chrome. This enables other experimental features too. Select Web Bluetooth again after relaunch.
+This error occurs before device discovery. Open the localhost URL on the computer with the Bluetooth adapter. Plain HTTP on a LAN IP can hide the API. On Linux, if Chrome still lacks Web Bluetooth, see [Chrome's Web Bluetooth guidance](https://developer.chrome.com/docs/capabilities/bluetooth). Enable `chrome://flags/#experimental-web-platform-features` and relaunch Chrome. This enables other experimental features too. Select Web Bluetooth again after relaunch.
 
 ## Roadmap
 

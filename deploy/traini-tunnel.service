@@ -1,0 +1,11 @@
+[Unit]
+Description=TrainiApp SSH tunnel to Raspberry Pi
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:5173:127.0.0.1:5173 traini-pi
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

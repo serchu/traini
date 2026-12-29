@@ -1,3 +1,4 @@
+import type { IntervalsKey } from './transport/localIntervals'
 import type { finishOptions } from './domain/destinations'
 import { ConnectedServices } from './ui/ConnectedServices'
 import { UploadQueue, queuesFor } from './uploadQueue'
@@ -125,7 +126,7 @@ function App() {
     const timer = setInterval(() => { if (s.ride.active) refresh() }, 500)
     return () => { clearInterval(timer); document.removeEventListener('fullscreenchange', sync) }
   }, [])
-  const [intervalsKey,setIntervalsKey] = useState('')
+  const [intervalsKey,setIntervalsKey] = useState<IntervalsKey>('')
   const [calendar,setCalendar] = useState(loadCalendar)
   const [manual,setManual] = useState(false)
   function preview(plan?:Plan, resistance=false) {

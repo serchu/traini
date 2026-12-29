@@ -98,3 +98,32 @@ it('shows the configured callback and prevents a cross-origin redirect',async()=
   expect((await visit('suunto/connect')).statusCode).toBe(409)
   expect(request).not.toHaveBeenCalled()
 })
+
+it('keeps Intervals credentials server-side and restricts local calendar and FIT requests',async()=>{
+  const handle = middleware({INTERVALS_API_KEY:'private-test'})
+  async function visit(path,originHeader=origin,bytes=Buffer.alloc(0)) {
+    const req = {url:'/api/traini/intervals/'+path,method:'POST',socket:{remoteAddress:'127.0.0.1'},
+      headers:{host:'localhost:5173',origin:originHeader,'x-traini':'1'},
+      async *[Symbol.asyncIterator](){yield bytes}}
+    const res = {setHeader(){},on(){},end(data){this.body=JSON.parse(data)}}
+    await handle(req,res)
+    return res
+  }
+  expect((await visit('status')).body).toEqual({configured:true})
+  expect((await visit('upload','https://other.invalid')).statusCode).toBe(403)
+  expect((await visit('upload')).statusCode).toBe(400)
+  expect((await visit('calendar')).statusCode).toBe(400)
+  expect(request).not.toHaveBeenCalled()
+  request.mockResolvedValueOnce(new Response('[]'))
+  const calendar = await visit('calendar?oldest=2026-01-01&newest=2026-01-14')
+  expect(calendar.body).toEqual([])
+  expect(request.mock.calls[0][0]).toBe('https://intervals.icu/api/v1/athlete/0/events?category=WORKOUT&resolve=true&oldest=2026-01-01&newest=2026-01-14')
+  request.mockResolvedValueOnce(new Response('[{"id":42}]',{status:201}))
+  const upload = await visit('upload',origin,Buffer.from('12345678.FIT1234'))
+  expect(upload.statusCode).toBe(201)
+  expect(request.mock.calls[1][1].body.get('file').name).toBe('traini.fit')
+  for(const [,init] of request.mock.calls) {
+    expect(init.redirect).toBe('error')
+    expect(init.headers.Authorization).toBe('Basic '+btoa('API_KEY:private-test'))
+  }
+})

@@ -1,17 +1,20 @@
+import type { IntervalsKey } from './localIntervals'
+import { intervalsRequest, localIntervals } from './localIntervals'
 import { encodeFit } from '../domain/fit'
 import type { Activity } from '../session'
 
 export class UploadError extends Error {}
 export class CredentialError extends UploadError {}
 
-export async function uploadFit(activity:Activity, key:string, signal:AbortSignal) {
+export async function uploadFit(activity:Activity, key:IntervalsKey, signal:AbortSignal) {
   if (activity.simulated !== false || !activity.samples.length || activity.durationMs<=0)
     throw new UploadError('Only completed, real rides can be sent.')
-  if (!/^[!-~]+$/.test(key)) throw new CredentialError('Enter your Intervals.icu API key.')
+  if (key!==localIntervals && !/^[!-~]+$/.test(key)) throw new CredentialError('Enter your Intervals.icu API key.')
+  const file = new Blob([encodeFit(activity)],{type:'application/octet-stream'})
   const body = new FormData()
-  body.append('file',new Blob([encodeFit(activity)],{type:'application/octet-stream'}),
+  body.append('file',file,
     'traini-'+activity.startedAt.replaceAll(':','-')+'.fit')
-  const result = await fetch('https://intervals.icu/api/v1/athlete/0/activities',{
+  const result = key===localIntervals ? await intervalsRequest('upload',signal,file) : await fetch('https://intervals.icu/api/v1/athlete/0/activities',{
     method:'POST', body, signal, credentials:'omit', cache:'no-store', redirect:'error',
     referrerPolicy:'no-referrer',headers:{Authorization:'Basic '+btoa('API_KEY:'+key),Accept:'application/json'}
   })

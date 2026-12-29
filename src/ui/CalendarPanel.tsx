@@ -1,11 +1,13 @@
+import type { IntervalsKey } from '../transport/localIntervals'
+import { intervalsRequest, localIntervals } from '../transport/localIntervals'
 import { useEffect, useRef, useState } from 'react'
 import { localDay, type Calendar, type Scheduled } from '../domain/calendar'
 import { cacheKey, CalendarAccessError, syncCalendar } from '../transport/intervals'
 import { clock } from './WorkoutPanel'
 
 export type CalendarProps = {
-  apiKey:string
-  setApiKey:(value:string)=>void
+  apiKey:IntervalsKey
+  setApiKey:(value:IntervalsKey)=>void
   calendar?: Calendar
   change: (data?:Calendar)=>void
   disabled:boolean
@@ -15,6 +17,16 @@ export type CalendarProps = {
 export function CalendarPanel({calendar,change,disabled,preview,apiKey,setApiKey}:CalendarProps) {
   const request = useRef<AbortController | null>(null)
   const key = useRef<HTMLInputElement>(null)
+  const [configured,setConfigured] = useState(false)
+  useEffect(()=>{
+    if (disabled || apiKey || !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) return
+    const controller = new AbortController()
+    intervalsRequest('status',controller.signal).then(async response=>{
+      const status = response.ok && await response.json()
+      if (!controller.signal.aborted) setConfigured(status?.configured===true)
+    }).catch(()=>{})
+    return ()=>controller.abort()
+  },[disabled,apiKey])
   const [busy,setBusy] = useState(false)
   const [message,setMessage] = useState('')
   useEffect(()=>()=>request.current?.abort(),[])
@@ -27,7 +39,7 @@ export function CalendarPanel({calendar,change,disabled,preview,apiKey,setApiKey
     const timeout = setTimeout(()=>controller.abort(),20000)
     setBusy(true)
     setMessage('')
-    const secret = apiKey || key.current?.value.trim() || ''
+    const secret = apiKey || (configured ? localIntervals : key.current?.value.trim() || '')
     if (key.current) key.current.value = ''
     try {
       const result = await syncCalendar(secret,controller.signal)
@@ -56,10 +68,11 @@ export function CalendarPanel({calendar,change,disabled,preview,apiKey,setApiKey
       <h2>Intervals.icu</h2>
       <span className={apiKey?'text-emerald-300':'text-slate-400'}>{apiKey?'● Calendar connected':'Disconnected'}</span>
     </div>
-    {!apiKey && <p>Use your personal API key from <a className="text-blue-300 underline" href="https://intervals.icu/settings" target="_blank" rel="noreferrer">Intervals.icu Settings</a>.
+    {(apiKey===localIntervals || (!apiKey && configured)) && <p>Using the local server’s .env key. Uploads require separate approval.</p>}
+    {!apiKey && !configured && <p>Use your personal API key from <a className="text-blue-300 underline" href="https://intervals.icu/settings" target="_blank" rel="noreferrer">Intervals.icu Settings</a>.
       {' '}Connecting syncs the next 14 days. Uploads require separate approval. The key stays in this tab until you disconnect or reload.</p>}
     <div className="flex flex-wrap gap-2">
-      {!apiKey && <input ref={key} type="password" autoComplete="off" disabled={busy || disabled}
+      {!apiKey && !configured && <input ref={key} type="password" autoComplete="off" disabled={busy || disabled}
         aria-label="Intervals.icu API key" placeholder="Personal API key" className="rounded-lg border border-slate-600 min-w-0 flex-1 p-2"/>}
       <button className="primary" disabled={busy || disabled} onClick={sync}>{busy?'Syncing…':apiKey?'Sync calendar':'Connect & sync'}</button>
       {apiKey && <button onClick={()=>{
